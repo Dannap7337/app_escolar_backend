@@ -13,18 +13,18 @@ class AdminSerializer(serializers.ModelSerializer):
     user=UserSerializer(read_only=True)
     class Meta:
         model = Administradores
-        field = '__all__'
+        fields = '__all__'
 
 # Definimos serialiser para maestros
 class MaestrosSerializer(serializers.ModelSerializer):
     user=UserSerializer(read_only=True)
     class Meta:
         model = Maestros
-        field = '__all__'
+        fields = '__all__'
 
 # Definimos serializer para alumnos
 class AlumnosSerializer(serializers.ModelSerializer):
     user=UserSerializer(read_only=True)
     class Meta:
         model = Alumnos
-        field = '__all__'
+        fields = '__all__'

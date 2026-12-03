@@ -11,9 +11,9 @@ from django.contrib.auth.models import Group
 class AdminAll(generics.CreateAPIView):
     permission_classes = (permissions.IsAuthenticated,)
     def get(self, request, *args, **kwargs):
-        user = request.user
-        #TODO: Regresar perfil del usuario
-        return Response({})
+        admin = Administradores.objects.filter(user__is_active = 1).order_by("id")
+        lista = AdminSerializer(admin, many=True).data
+        return Response(lista, 200)
 
 class AdminView(generics.CreateAPIView):
 
@@ -24,9 +24,16 @@ class AdminView(generics.CreateAPIView):
             return [permissions.IsAuthenticated()]
         return[] #POST no requiere autenticacion
 
+    # Obtener un administrador especifico por su ID
+    def get(self, request, *args, **kwargs):
+        admin = Administradores.objects.filter(id=request.GET.get("id"), user__is_active=1).first()
+        if not admin:
+            return Response({"message": "Administrador no encontrado"}, status=status.HTTP_404_NOT_FOUND)
+        serializer = AdminSerializer(admin)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
     @transaction.atomic
     def post(self, request, *args, **kwargs):
-
 
         # Serializamos los datos de autentificacion del administrador para volverlo de nuevo JSON
         user = UserSerializer(data=request.data)
@@ -75,3 +82,43 @@ class AdminView(generics.CreateAPIView):
             return Response({"Administrador creado correctamente": admin.id }, 201)
 
         return Response(user.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    #Actualizar datos de un administrador
+    @transaction.atomic
+    def put(self, request, *args, **kwargs):
+        admin = Administradores.objects.filter(id=request.data["id"], user__is_active=1).first()
+        if not admin:
+            return Response({"message": "Administrador no encontrado"}, status=status.HTTP_404_NOT_FOUND)
+
+        user = admin.user
+
+        # Actualizar los campos del usuario 
+        user.first_name = request.data["first_name"]
+        user.last_name = request.data["last_name"]
+        
+        # Guardamos los cambios del usuario
+        user.save()
+
+        # Actualizamos los campos del administrador
+        admin.clave_admin = request.data["clave_admin"]
+        admin.telefono = request.data["telefono"]
+        admin.rfc = request.data["rfc"].upper()
+        admin.edad = request.data["edad"]
+        admin.ocupacion = request.data["ocupacion"]
+        admin.save()
+
+        return Response({"message": "Administrador actualizado correctamente"}, status=status.HTTP_200_OK)
+
+    # Desactivar un administrador especifico por su ID
+    @transaction.atomic
+    def delete(self, request, *args, **kwargs):
+        admin_id = request.GET.get("id") or request.data.get("id")
+        admin = Administradores.objects.filter(id=admin_id, user__is_active=1).first()
+        if not admin:
+            return Response({"message": "Administrador no encontrado"}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            admin.user.is_active = False
+            admin.user.save()
+            return Response({"details": "Administrador desactivado"}, 200)
+        except Exception as e:
+            return Response({"details": "Error al desactivar administrador"}, 400)

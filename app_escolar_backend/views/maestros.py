@@ -8,7 +8,20 @@ from rest_framework import generics
 from rest_framework import status
 from rest_framework.response import Response
 from django.contrib.auth.models import Group
+import json
+from django.shortcuts import get_object_or_404
+from app_escolar_backend.serializers import MaestrosSerializer 
 
+class MaestrosAll(generics.CreateAPIView):
+    #Obtener todos los maestros
+    # Necesita permisos de autenticación de usuario para poder acceder a la petición
+    permission_classes = (permissions.IsAuthenticated,)
+    def get(self, request, *args, **kwargs):
+        maestros = Maestros.objects.filter(user__is_active=True).order_by("id")
+        lista = MaestrosSerializer(maestros, many=True).data
+        return Response(lista, 200)
+
+    
 class MaestrosView(generics.CreateAPIView):
 
     # Permisos por metodo (sobrescribe el comportamiento default)
@@ -17,6 +30,21 @@ class MaestrosView(generics.CreateAPIView):
         if self.request.method in ['GET', 'PUT', 'DELETE']:
             return [permissions.IsAuthenticated()]
         return[] #POST no requiere autenticacion
+
+    # Obtener un maestro específico por su ID
+    def get(self, request, *args, **kwargs):
+        maestro_id = request.GET.get("id") or request.query_params.get("id")
+        maestro = Maestros.objects.filter(id=maestro_id, user__is_active=True).first()
+        if not maestro:
+            return Response({"message": "Maestro no encontrado"}, status=status.HTTP_404_NOT_FOUND)
+
+        data = MaestrosSerializer(maestro).data
+        if isinstance(data, dict) and "materias_array" in data:
+            try:
+                data["materias_array"] = json.loads(data["materias_array"])
+            except Exception:
+                data["materias_array"] = []
+        return Response(data, status=status.HTTP_200_OK)
 
     @transaction.atomic
     def post(self, request, *args, **kwargs):
@@ -62,13 +90,56 @@ class MaestrosView(generics.CreateAPIView):
                                                    id_trabajador= request.data["id_trabajador"],
                                                    fecha_nacimiento= request.data["fecha_nacimiento"],
                                                    telefono= request.data["telefono"],
-                                                   curp= request.data["curp"].upper(),
                                                    rfc= request.data["rfc"].upper(),
                                                    cubiculo= request.data["cubiculo"],
                                                    area_investigacion= request.data["area_investigacion"],
                                                    materias_array= json.dumps(request.data["materias"]))
             maestro.save()
             
-            return Response({"Alumno creado correctamente": maestro.id }, 201)
+            return Response({"Maestro creado correctamente": maestro.id }, 201)
 
         return Response(user.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    # Actualizar datos de un maestro específico por su ID
+    @transaction.atomic
+    def put(self, request, *args, **kwargs):
+        maestro_id = request.data.get("id") or request.GET.get("id")
+        maestro = Maestros.objects.filter(id=maestro_id, user__is_active=True).first()
+        if not maestro:
+            return Response({"message": "Maestro no encontrado"}, status=status.HTTP_404_NOT_FOUND)
+
+        user = maestro.user
+        user.first_name = request.data.get("first_name", user.first_name)
+        user.last_name = request.data.get("last_name", user.last_name)
+        user.save()
+
+        maestro.id_trabajador = request.data.get("id_trabajador", maestro.id_trabajador)
+        maestro.fecha_nacimiento = request.data.get("fecha_nacimiento", maestro.fecha_nacimiento)
+        maestro.telefono = request.data.get("telefono", maestro.telefono)
+        if "rfc" in request.data and request.data["rfc"]:
+            maestro.rfc = request.data["rfc"].upper()
+        maestro.cubiculo = request.data.get("cubiculo", maestro.cubiculo)
+        maestro.area_investigacion = request.data.get("area_investigacion", maestro.area_investigacion)
+
+        materias_entrada = request.data.get("materias", request.data.get("materias_array"))
+        if materias_entrada is not None:
+            if isinstance(materias_entrada, str):
+                maestro.materias_array = materias_entrada
+            else:
+                maestro.materias_array = json.dumps(materias_entrada)
+
+        maestro.save()
+        return Response({"message": "Maestro actualizado correctamente"}, status=status.HTTP_200_OK)
+
+    # Eliminar un maestro específico por su ID (petición DELETE)
+    @transaction.atomic
+    def delete(self, request, *args, **kwargs):
+        maestro_id = request.GET.get("id") or request.data.get("id")
+        maestro = Maestros.objects.filter(id=maestro_id).first()
+        if not maestro:
+            return Response({"message": "Maestro no encontrado"}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            maestro.user.delete()
+            return Response({"details": "Maestro eliminado"}, status=status.HTTP_200_OK)
+        except Exception:
+            return Response({"details": "Error al eliminar maestro"}, status=status.HTTP_400_BAD_REQUEST)
